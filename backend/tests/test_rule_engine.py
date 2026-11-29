@@ -217,6 +217,20 @@ class TestLawReferenceIntegrity:
         bad = [(r["line"], r["article"], c["issues"]) for r, c in self._run() if c["level"] == "PROBLEM"]
         assert not bad, "以下引用漏抄但書或關鍵數字：%s" % bad
 
+    def test_所有引用都必須逐字(self):
+        """⛔ PR30：開源版提示詞會把這些 snippet 標成「逐字原文」交給 ChatGPT／Gemini，
+        並要求它只能根據原文回答——改寫過的 snippet 等於拿自己的話冒充法條。
+        PR30 前有 7 筆是改寫（例：「勞工於休假日工作，工資應加倍發給」漏了「經徵得勞工同意」）。"""
+        bad = [(r["line"], r["article"], r["snippet"][:30]) for r, c in self._run()
+               if c["level"] not in ("OK",)]
+        assert not bad, "以下引用不是逐字原文：%s" % bad
+
+    def test_反向鎖_改寫的引用會被抓到(self):
+        from tools.check_law_snippets import load_corpus, check_one
+        fake = {"fn": "_ref", "article": "39", "snippet": "勞工於休假日工作，工資應加倍發給。",
+                "dynamic": False, "line": 0}
+        assert check_one(fake, load_corpus())["level"] != "OK"
+
 
 class TestProseStatuteIntegrity:
     """⛔ 提示詞「散文」法律敘述的硬性檢查（PR18）

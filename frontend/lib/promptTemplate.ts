@@ -2,7 +2,7 @@
  * 開源版專用：產生「貼到 ChatGPT/Gemini」的律師口吻提示詞。
  * 與後端 system_prompt.txt 內容對齊，並在末尾附使用者的具體情境。
  */
-import type { CheckResult, ViolationItem } from "@/types";
+import type { CheckResult, LawReference, ViolationItem } from "@/types";
 import { ADVISORIES, PATHS, STATUTES, type TriageResult } from "@/lib/triageTree";
 
 /**
@@ -96,6 +96,68 @@ const OUTPUT_FORMAT_TRIAGE = `【輸出格式】
 「以上條文可到全國法規資料庫（law.moj.gov.tw）輸入法規名稱與條次，核對現行原文。」
 「這份回答是參考資訊；你的個案最後仍以主管機關或專業人員的確認為準。」）`;
 
+/**
+ * PR30：把規則引擎判斷時用到的法條原文帶進提示詞，並限定 AI 只能根據原文講內容。
+ *
+ * ★ 為什麼：開源版是使用者把提示詞貼到 ChatGPT／Gemini，那邊沒有本站的法規資料庫，
+ *    原本只能憑記憶講法條——正是「AI 腦補法條」最容易發生的地方。
+ * ⛔ 前提是 snippet 真的是逐字原文：已由 backend `test_所有引用都必須逐字` 鎖住，
+ *    改寫過的 snippet 放進來等於拿自己的話冒充法條。
+ * ⚠️ snippet 多半只抄一項，所以標「節錄」，並附全國法規資料庫的連結讓 AI／使用者看全文。
+ */
+const PCODE_LAW: Record<string, string> = {
+  N0030001: "勞動基準法",
+  N0030002: "勞動基準法施行細則",
+};
+
+/** 認不出法規或沒有原文 → null：寧可不附，也不附錯的 */
+function parseLawReference(ref: LawReference): { name: string; snippet: string; url: string } | null {
+  const pcode = /pcode=([A-Z0-9]+)/.exec(ref.source_url ?? "")?.[1] ?? "";
+  const law = PCODE_LAW[pcode];
+  const snippet = (ref.snippet ?? "").trim();
+  if (!law || !snippet) return null;
+  const article = ref.article_no.replace(/^施行細則/, "").trim();
+  return { name: `${law}${article}`, snippet, url: ref.source_url };
+}
+
+export function formatLawReference(ref: LawReference): string | null {
+  const p = parseLawReference(ref);
+  return p ? `- ${p.name}（節錄）：「${p.snippet}」\n  全文：${p.url}` : null;
+}
+
+/** 同一條的多段節錄合併成一行；被其他節錄完全包含的那段（例：第 36 條只抄前半句）丟掉。 */
+export function buildStatuteBlock(violations: ViolationItem[], hasAmount = false): string {
+  const byArticle = new Map<string, { url: string; snippets: string[] }>();
+  for (const v of violations) {
+    for (const ref of v.law_references ?? []) {
+      const p = parseLawReference(ref);
+      if (!p) continue;
+      const g = byArticle.get(p.name) ?? { url: p.url, snippets: [] };
+      g.snippets.push(p.snippet);
+      byArticle.set(p.name, g);
+    }
+  }
+  const lines = Array.from(byArticle.entries()).map(([name, g]) => {
+    const uniq = Array.from(new Set(g.snippets));
+    // 比較時去掉句尾標點：「…其中一日為例假。」要算被「…其中一日為例假，一日為休息日。」包含
+    const core = (s: string) => s.replace(/[。；，]+$/, "");
+    const kept = uniq.filter((s) => !uniq.some((o) => o !== s && o.includes(core(s))));
+    return `- ${name}（節錄）：${kept.map((s) => `「${s}」`).join("……")}\n  全文：${g.url}`;
+  });
+  if (lines.length === 0) return "";
+  const amountRule = hasAmount
+    ? "\n4. 上面的試算金額是網站程式依我輸入的出勤資料計算的，請不要自己重算或更改數字；若你認為算法或前提有疑問，直接指出是哪一點。"
+    : "";
+  return `【本次判斷依據的法條原文】
+以下由網站程式逐字節錄自全國法規資料庫的現行條文：
+${lines.join("\n")}
+
+【這一份回答的限制】
+1. 講到上面這些條文的內容、數字、期限、要件與但書時，只能根據上面附的原文，不要憑記憶補充或改寫數字。
+2. 原文是節錄；需要同一條的其他項時，請以「全文」連結的內容為準，沒看過就不要寫出內容。
+3. 上面沒有附原文的其他法條，只寫法規名稱與條次，並標「未附原文，請查證」，不要寫出內容。${amountRule}`;
+}
+
 /** 給「快速判斷結果頁」用：附帶違規清單與金額 */
 export function buildResultPrompt(result: CheckResult): string {
   const issues = result.violations.filter((v) => v.status !== "compliant");
@@ -123,6 +185,9 @@ export function buildResultPrompt(result: CheckResult): string {
     ? `\n系統試算我這段期間可能少領 NT$ ${totalMax > total ? `${total.toLocaleString()}～${totalMax.toLocaleString()}` : total.toLocaleString()} 元（${result.shortfall_basis ?? ""}）。`
     : "";
 
+  const hasAmount = total > 0 || issues.some((v) => (v.estimated_shortfall_ntd ?? 0) > 0);
+  const statuteBlock = buildStatuteBlock(issues, hasAmount);
+
   return `${SYSTEM_INSTRUCTION}
 
 ---
@@ -132,7 +197,7 @@ export function buildResultPrompt(result: CheckResult): string {
 
 ${issueLines}
 ${totalLine}
-
+${statuteBlock ? `\n${statuteBlock}\n` : ""}
 請依規定格式幫我詳細分析，並告訴我如何主張這些權益。`;
 }
 
@@ -196,8 +261,10 @@ ${paths}
 工具提醒我要注意：
 ${notes}
 
-相關法條：
+相關法條（附引號者為網站查證過的逐字原文）：
 ${statuteLines}
+
+講到上面附原文的條文時，內容、數字、期限與要件只能根據附的原文，不要憑記憶補充；標「待查證」或沒列在上面的條文，只寫法規名稱與條次並標「未附原文，請查證」，不要寫出內容。
 
 請依規定格式，用我聽得懂的話告訴我接下來該怎麼做。
 以上是分流工具跑出來的建議，如果你認為這個分流有誤，請直接指出。`;

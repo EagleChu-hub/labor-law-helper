@@ -213,7 +213,7 @@ def rule_sunday_work(att: ParsedAttendance) -> ViolationResult:
         confidence="high",
         law_references=[
             _ref("36", "例假規定", "勞工每七日中應有二日之休息，其中一日為例假。"),
-            _ref("40", "例假出勤補償", "因天災、事變或突發事件停止假期，工資應加倍發給，並應於事後補假休息。"),
+            _ref("40", "例假出勤補償", "因天災、事變或突發事件，雇主認有繼續工作之必要時，得停止第三十六條至第三十八條所定勞工之假期。但停止假期之工資，應加倍發給，並應於事後補假休息。"),
         ],
         missing_facts=["是否屬天災、事變等緊急情況？", "雇主是否有補假安排？", "加倍工資是否已給付？"],
     )
@@ -276,7 +276,7 @@ def _explicit_rest_day_result(att: ParsedAttendance, regular_days: list[DayWork]
             title="休息日出勤",
             explanation="無休息日出勤紀錄。",
             confidence="high",
-            law_references=[_ref("24", "加班費計算", "休息日工作，工資加給......")],
+            law_references=[_ref("24", "加班費計算", "雇主使勞工於第三十六條所定休息日工作，工作時間在二小時以內者，其工資按平日每小時工資額另再加給一又三分之一以上；工作二小時後再繼續工作者，按平日每小時工資額另再加給一又三分之二以上。")],
             missing_facts=[],
         )
 
@@ -285,7 +285,7 @@ def _explicit_rest_day_result(att: ParsedAttendance, regular_days: list[DayWork]
     unagreed_days = [d for d in regular_days if not d.is_agreed_rest_day_ot]
 
     refs = [
-        _ref("24", "加班費計算", "休息日工作，前2小時每小時給付平日每小時工資1又1/3，超過2小時後每小時給付1又2/3。"),
+        _ref("24", "加班費計算", "雇主使勞工於第三十六條所定休息日工作，工作時間在二小時以內者，其工資按平日每小時工資額另再加給一又三分之一以上；工作二小時後再繼續工作者，按平日每小時工資額另再加給一又三分之二以上。"),
     ]
 
     # 全部都已標記為約定加班 → 正面框架（合法、應領加班費）
@@ -418,7 +418,7 @@ def rule_unpaid_overtime(att: ParsedAttendance) -> ViolationResult:
     suspects = _ot_days(att)
     refs = [
         _ref("22", "工資全額給付", "工資應全額直接給付勞工。"),
-        _ref("24", "加班費計算", "延長工作時間，其延長之工時依規定加給工資。"),
+        _ref("24", "加班費計算", "雇主延長勞工工作時間者，其延長工作時間之工資，依下列標準加給：一、延長工作時間在二小時以內者，按平日每小時工資額加給三分之一以上。二、再延長工作時間在二小時以內者，按平日每小時工資額加給三分之二以上。三、依第三十二條第四項規定，延長工作時間者，按平日每小時工資額加倍發給。"),
     ]
     if not suspects:
         return ViolationResult(
@@ -602,7 +602,7 @@ def rule_national_holiday(att: ParsedAttendance) -> ViolationResult:
             f"依勞基法第 39 條，雇主經徵得勞工同意於休假日工作者，工資應加倍發給；"
             f"補假日的法律性質等同原國定假日。本站以你實際工作的時數估算（保守算法）。"
         )
-        refs.append(_ref("39", "假日工資加倍", "勞工於休假日工作，工資應加倍發給。"))
+        refs.append(_ref("39", "假日工資加倍", "第三十六條所定之例假、休息日、第三十七條所定之休假及第三十八條所定之特別休假，工資應由雇主照給。雇主經徵得勞工同意於休假日工作者，工資應加倍發給。因季節性關係有趕工必要，經勞工或工會同意照常工作者，亦同。"))
 
     if mandatory_on_holiday:
         names = "、".join(
@@ -627,7 +627,7 @@ def rule_national_holiday(att: ParsedAttendance) -> ViolationResult:
             f"雇主應與你協商擇日補假（補假當日仍應給薪）。"
             f"如雇主未安排補假，等同少給你一天國定假日的休假權益。"
         )
-        refs.append(_ref("39", "假日工資加倍", "勞工於休假日工作，工資應加倍發給。"))
+        refs.append(_ref("39", "假日工資加倍", "第三十六條所定之例假、休息日、第三十七條所定之休假及第三十八條所定之特別休假，工資應由雇主照給。雇主經徵得勞工同意於休假日工作者，工資應加倍發給。因季節性關係有趕工必要，經勞工或工會同意照常工作者，亦同。"))
 
     # 國定假日上班本身合法（經勞工同意即可），違法的是「沒加倍」。
     # ⛔ 2026-11 修正前不問有沒有加倍就標「疑似違規・可信度高」，

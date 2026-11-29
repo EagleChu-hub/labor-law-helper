@@ -383,7 +383,7 @@ PYTHONIOENCODING=utf-8 python -m tools.check_law_snippets      # labor_rules.py 
 PYTHONIOENCODING=utf-8 python -m tools.check_frontend_statutes # triageTree.ts 的 STATUTES
 PYTHONIOENCODING=utf-8 python -m tools.check_prose_statutes    # 提示詞散文（PR18 新增）
 PYTHONIOENCODING=utf-8 python -m tools.check_corpus_freshness  # 語料庫 vs 全國法規資料庫現行條文（PR29，需連網）
-pytest tests/ -q                                               # 82 passed（PR29），含硬性迴歸鎖
+pytest tests/ -q                                               # 84 passed（PR30），含硬性迴歸鎖
 ```
 
 ⛔ **PROBLEM／ERROR 必須是 0**。三支都輸出報表而非 pass/fail（「改寫得恰不恰當」要人判斷），
@@ -786,6 +786,13 @@ PR23 前金額一律假設「那些時數完全沒領到」，頁面卻沒說。
 
 ★ 每次動語料庫、或每隔幾個月，跑一次 `check_corpus_freshness`；**exit 2 不是通過**。
 ⚠️ 函釋與判決不在檢核範圍（語料庫目前沒有函釋）。
+
+**PR30 接續：開源版提示詞附上法條原文。** 結果頁的提示詞會把規則引擎用到的 `law_references`
+逐字原文帶給 ChatGPT／Gemini，並限定「只能根據附的原文講內容、不准重算試算金額」。
+⛔ 前提是 snippet 真的逐字——PR30 前 24 筆裡有 7 筆是改寫（例：第 39 條漏了「經徵得勞工同意」），
+已全部改成官方原文，並以 `test_所有引用都必須逐字` 鎖住（含反向鎖）。
+⚠️ 開源版**情境詢問**（`/ask`）沒有附原文：該頁承諾「不送資料到伺服器」，
+不能為了撈條文把勞工的問題送去 `/law/search`。
 
 ## 部署架構
 
