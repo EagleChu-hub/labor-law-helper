@@ -20,6 +20,7 @@ _CORPUS = os.path.join(
 )
 
 SECTION_TITLE = "## 請自己再核對一次"
+DELETED_MARK = "__DELETED__"
 
 # 口語簡稱 → 語料庫的 law_name。只收確定的簡稱；對不到的一律報「未收錄」，不猜。
 _ALIASES = {
@@ -126,6 +127,11 @@ def _index() -> dict:
         if not law or not art:
             continue
         url = r.get("source_url") or ""
+        # PR29：已刪除的條文在語料庫裡仍有一筆「第 N 條：（刪除）」，不可當成「有這一條」
+        body = re.sub(r"^.*?條：", "", r.get("text") or "", count=1).strip()
+        if body in ("（刪除）", "(刪除)"):
+            idx.setdefault(law, {})[art] = DELETED_MARK
+            continue
         idx.setdefault(law, {})[art] = url if "law.moj.gov.tw" in url else ""
     return idx
 
@@ -160,7 +166,7 @@ def _law_before(prefix: str, names: list):
 def extract_citations(text: str) -> list:
     """
     回傳依出現順序、去重後的引用清單：
-      {"law": 顯示名, "art": "22-1", "status": "found"|"missing"|"unknown_law"|"no_law", "url": str}
+      {"law": 顯示名, "art": "22-1", "status": "found"|"missing"|"deleted"|"unknown_law"|"no_law", "url": str}
     """
     idx = _index()
     names = sorted(list(idx.keys()) + list(_ALIASES.keys()), key=len, reverse=True)
@@ -182,8 +188,11 @@ def extract_citations(text: str) -> list:
                 item = {"law": cur[1], "art": art, "status": "unknown_law", "url": ""}
             else:
                 url = idx.get(cur[1], {}).get(art)
-                item = {"law": cur[1], "art": art,
-                        "status": "found" if url is not None else "missing", "url": url or ""}
+                if url == DELETED_MARK:
+                    item = {"law": cur[1], "art": art, "status": "deleted", "url": ""}
+                else:
+                    item = {"law": cur[1], "art": art,
+                            "status": "found" if url is not None else "missing", "url": url or ""}
             key = (item["law"], item["art"], item["status"])
             if key not in seen:
                 seen.add(key)
@@ -211,6 +220,8 @@ def build_section(markdown_body: str) -> str:
         if c["status"] == "found":
             link = f"[看原文]({c['url']})" if c["url"] else "請到全國法規資料庫查原文"
             lines.append(f"- ✅ {name}：本站資料庫有這一條。{link}")
+        elif c["status"] == "deleted":
+            lines.append(f"- ⚠️ {name}：這一條**已經刪除**，現在沒有效力。請不要引用這一條。")
         elif c["status"] == "missing":
             lines.append(f"- ⚠️ {name}：本站資料庫**查無此條**。在你自己查到原文之前，請不要引用這一條。")
         elif c["status"] == "unknown_law":

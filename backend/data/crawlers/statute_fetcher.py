@@ -52,6 +52,18 @@ LAWS = [
         "doc_type": "statute",
         "alias": "勞動事件法",
     },
+    # PR29：以下五部原本來自 GitHub 靜態語料集（jojostarking/law-rag-chatbot），
+    # `tools/check_corpus_freshness` 逐條比對全國法規資料庫後發現：
+    #   - 勞工保險條例停在舊版（官方 115/01/21 已修正：第 29、66、69 條內文不同）
+    #   - 34 條《性騷擾防治法》被標成《性別平等工作法》（同條號存兩部法的內容）
+    #   - 民法第 77 條「身分」誤作「身份」；民法第 152 條、團體協約法第 34 條尾巴黏了目錄雜字
+    # ⛔ 改由官方來源爬取，並在 laws_for_rag_importer 的 _SKIP_LAWS 排除，避免下次 build 又被蓋回去。
+    {"name": "勞工保險條例", "pcode": "N0050001", "doc_type": "statute", "alias": "勞工保險條例"},
+    {"name": "性別平等工作法", "pcode": "N0030014", "doc_type": "statute", "alias": "性別平等工作法"},
+    {"name": "性騷擾防治法", "pcode": "D0050074", "doc_type": "statute", "alias": "性騷擾防治法"},
+    {"name": "團體協約法", "pcode": "N0020006", "doc_type": "statute", "alias": "團體協約法"},
+    # 民法只收總則編（第 1～152 條，含第 125～152 條消滅時效），其餘與勞工無關且量大
+    {"name": "民法", "pcode": "B0000001", "doc_type": "statute", "alias": "民法", "upto": 152},
 ]
 
 LIST_URL = "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode={pcode}"
@@ -94,6 +106,11 @@ class StatuteFetcher(BaseLegalFetcher):
             content = article_div.get_text("\n", strip=True)
             if not content:
                 continue
+            upto = law.get("upto")
+            if upto is not None:
+                head = re.match(r"\d+", flno)
+                if head and int(head.group()) > upto:
+                    continue
 
             chunk_id = f"{law['doc_type']}_{law['pcode']}_{flno}"
             source_url = DETAIL_URL.format(pcode=law["pcode"], no=flno)

@@ -382,7 +382,8 @@ cd backend
 PYTHONIOENCODING=utf-8 python -m tools.check_law_snippets      # labor_rules.py 的 _ref()
 PYTHONIOENCODING=utf-8 python -m tools.check_frontend_statutes # triageTree.ts 的 STATUTES
 PYTHONIOENCODING=utf-8 python -m tools.check_prose_statutes    # 提示詞散文（PR18 新增）
-pytest tests/ -q                                               # 66 passed（PR28），含硬性迴歸鎖
+PYTHONIOENCODING=utf-8 python -m tools.check_corpus_freshness  # 語料庫 vs 全國法規資料庫現行條文（PR29，需連網）
+pytest tests/ -q                                               # 82 passed（PR29），含硬性迴歸鎖
 ```
 
 ⛔ **PROBLEM／ERROR 必須是 0**。三支都輸出報表而非 pass/fail（「改寫得恰不恰當」要人判斷），
@@ -761,6 +762,30 @@ PR23 前金額一律假設「那些時數完全沒領到」，頁面卻沒說。
 ⛔ 找不到出處的數字（例如國定假日「最低 8 小時」）一律拿掉，改用保守算法。
 
 ---
+
+### ㉟ 語料庫本身會過期、會標錯——「餵官方條文給 AI」只解決一半
+
+外部建議「把最新官方條文丟給 AI、限制只能根據它回答」。我們早就這樣做，
+但 PR29 第一次逐條比對全國法規資料庫才發現：**餵進去的那份本身就有問題**。
+
+| 問題 | 來源 |
+|---|---|
+| 勞工保險條例停在舊版（第 29、66、69 條；69 條現行為「由中央政府負最後支付責任」） | GitHub 靜態語料集 |
+| 34 條《性騷擾防治法》被標成《性別平等工作法》，同條號存兩部法的內容 | 同上 |
+| 民法第 77 條「身分」誤作「身份」；第 152 條、團體協約法第 34 條尾巴黏了目錄雜字 | 同上 |
+| 已刪除條文（「第 N 條：（刪除）」）被 PR28 核對清單標成 ✅ | 我們自己的 bug |
+| `check_prose_statutes` 把勞資爭議處理法對到 N0050001（那是勞工保險條例；正確是 N0020007） | 我們自己的 bug |
+
+處置：五部法規改由 `statute_fetcher` 從官方爬（`laws_for_rag_importer._SKIP_LAWS` 同步排除，
+否則下次 build 會被蓋回去）；用 `tools/refresh_statutes.py` **只替換指定法規**，不跑整份 build_index。
+
+⚠️ 檢核工具自己第一版就有 bug：官方頁有附件的條文，條號前多一個迴紋針圖示，
+解析器漏掉勞保條例第 34 條，誤報「本站多一條」——差點把真條文刪掉。
+→ 已加**涵蓋率自檢**（解析條數 ≠ 頁面條號數就 exit 2），並鎖成測試。
+⛔ 跟 ⓳ 同一個教訓：檢核工具的結論在動資料之前，要先用肉眼抽查原始頁面。
+
+★ 每次動語料庫、或每隔幾個月，跑一次 `check_corpus_freshness`；**exit 2 不是通過**。
+⚠️ 函釋與判決不在檢核範圍（語料庫目前沒有函釋）。
 
 ## 部署架構
 
